@@ -12,6 +12,8 @@ extern c fn passwdNative(
     &code i32
 ) String as users_passwd
 
+extern c fn shadowNative(name String, &code i32) String as users_shadow
+
 extern c fn groupNative(
     name String,
     byID i32,
@@ -156,6 +158,17 @@ fn Lookup(username String) Result<User, String> {
     if code == 0 - 1 return .Err("user: unknown user " + username)
     if code != 0 return .Err(failed("username " + username, code))
     .Ok(userOf(packed))
+}
+
+// Returns the password field of a user's shadow entry: a hash, `*` for
+// no password, or a hash after `!` for a locked account. The caller needs
+// the right to read /etc/shadow.
+fn ShadowPassword(username String) Result<String, String> {
+    var code i32 = 0
+    const packed = shadowNative(username, &code)
+    if code == 0 - 1 return .Err("user: unknown user " + username)
+    if code != 0 return .Err(failed("shadow entry " + username, code))
+    .Ok(field(texts.Split(packed, 0), 0))
 }
 
 // Looks a user up by user id given in decimal, failing in the words of

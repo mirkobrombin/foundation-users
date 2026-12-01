@@ -106,3 +106,16 @@ test "the running user is found" {
     const first = texts.Cut("a,b", ",")
     expect(first.Before == "a")
 }
+
+test "the shadow entry of root is read, or the lookup says why not" {
+    match ShadowPassword("root") {
+        Ok(password): expect(password != "")
+        Err(reason): {
+            expect(text.StartsWith(reason, "user: "))
+        }
+    }
+    match ShadowPassword("no-such-user-in-any-database") {
+        Ok(_): expect(false)
+        Err(reason): expect(text.StartsWith(reason, "user: "))
+    }
+}

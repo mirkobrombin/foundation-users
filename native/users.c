@@ -1,6 +1,7 @@
 /* User and group lookups through the C library, as Go's os/user does
  * when it is built with cgo: getpwnam_r, getpwuid_r, getgrnam_r,
- * getgrgid_r and getgrouplist, so NSS is honoured.
+ * getgrgid_r and getgrouplist, so NSS is honoured; getspnam_r reads the
+ * shadow entry.
  *
  * A lookup returns its fields with a NUL byte after each and sets the
  * code to 0, to -1 when there is no such entry, or to the errno the C
@@ -11,6 +12,7 @@
 #include <errno.h>
 #include <grp.h>
 #include <pwd.h>
+#include <shadow.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -201,6 +203,57 @@ fdn_string users_passwd(const fdn_string *name, int32_t by_id, uint32_t id,
     if (*code == 0) *code = users_field(&out, entry.pw_name);
     if (*code == 0) *code = users_field(&out, entry.pw_gecos);
     if (*code == 0) *code = users_field(&out, entry.pw_dir);
+    free(buffer);
+    return users_result(&out, code);
+}
+
+/* Returns the password field of a user's shadow entry. Reading it needs
+ * the privileges /etc/shadow asks for; without them the code is the
+ * errno the C library gave. */
+fdn_string users_shadow(const fdn_string *name, int32_t *code) {
+    char key[USERS_NAME];
+    struct spwd entry;
+    struct spwd *found = NULL;
+    size_t size = 1024;
+    char *buffer = NULL;
+    users_text out = {0};
+    int status;
+    *code = 0;
+    if (users_c_text(name, key, sizeof(key)) != 0) {
+        *code = -1;
+        return fdn_string_static("", 0);
+    }
+    for (;;) {
+        char *grown = realloc(buffer, size);
+        if (grown == NULL) {
+            free(buffer);
+            *code = ENOMEM;
+            return fdn_string_static("", 0);
+        }
+        buffer = grown;
+        errno = 0;
+        status = getspnam_r(key, &entry, buffer, size, &found);
+        if (status != ERANGE) {
+            break;
+        }
+        size *= 2;
+        if (size > USERS_LIMIT) {
+            free(buffer);
+            *code = -2;
+            return fdn_string_static("", 0);
+        }
+    }
+    if (status == ENOENT || (status == 0 && found == NULL)) {
+        free(buffer);
+        *code = -1;
+        return fdn_string_static("", 0);
+    }
+    if (status != 0) {
+        free(buffer);
+        *code = status;
+        return fdn_string_static("", 0);
+    }
+    *code = users_field(&out, entry.sp_pwdp);
     free(buffer);
     return users_result(&out, code);
 }

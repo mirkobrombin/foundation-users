@@ -9,6 +9,7 @@ User and group lookups for Foundation programs on Linux, with the results and er
 | `Lookup`, `LookupId` | find a `User` by login name or by decimal user id |
 | `LookupGroup`, `LookupGroupId` | find a `Group` by name or by decimal group id |
 | `GroupIds` | list the group ids of a user, the primary group included |
+| `ShadowPassword` | read the password field of a user's shadow entry, which needs the right to read `/etc/shadow` |
 | `Atoi` | parse a decimal integer as `strconv.Atoi` does on a 64-bit system |
 
 `User.Name` is the gecos field up to its first comma. Ids are decimal text, as in Go. An id is cut
