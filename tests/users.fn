@@ -1,0 +1,108 @@
+package users
+
+import linux
+import std.format
+import std.text
+import texts
+
+test "atoi takes what strconv takes" {
+    match Atoi("+42") {
+        Ok(value): expect(value == 42)
+        Err(reason): expect(false)
+    }
+    match Atoi("-9223372036854775808") {
+        Ok(value): {
+            const lowest i64 = 0 - 9223372036854775807
+            expect(value == lowest - 1)
+        }
+        Err(reason): expect(false)
+    }
+    match Atoi("9223372036854775808") {
+        Ok(value): expect(false)
+        Err(reason): expect(reason == range("9223372036854775808"))
+    }
+    match Atoi("4x") {
+        Ok(value): expect(false)
+        Err(reason): expect(reason == syntax("4x"))
+    }
+    match Atoi("") {
+        Ok(value): expect(false)
+        Err(reason): {
+            expect(reason == "strconv.Atoi: parsing \"\": invalid syntax")
+        }
+    }
+    expect(low32(0 - 1) == 4294967295 && low32(4294967297) == 1)
+}
+
+test "root is found by name and by id" {
+    const byName = Lookup("root") else {
+        panic("root by name")
+    }
+    expect(byName.Uid == "0" && byName.Username == "root")
+    const byID = LookupId("0") else {
+        panic("root by id")
+    }
+    expect(byID.HomeDir == byName.HomeDir)
+    const group = LookupGroupId("0") else {
+        panic("group 0")
+    }
+    expect(group.Gid == "0")
+    const again = LookupGroup(group.Name) else {
+        panic("group by name")
+    }
+    expect(again.Gid == "0")
+    const ids = GroupIds(byName) else {
+        panic("groups")
+    }
+    expect(ids.Len() >= 1)
+}
+
+test "unknown names fail in the words of Go" {
+    match Lookup("no-such-user-here") {
+        Ok(found): expect(false)
+        Err(reason): expect(reason == "user: unknown user no-such-user-here")
+    }
+    match LookupId("3999999999") {
+        Ok(found): expect(false)
+        Err(reason): expect(reason == "user: unknown userid 3999999999")
+    }
+    match LookupId("abc") {
+        Ok(found): expect(false)
+        Err(reason): {
+            expect(reason == "strconv.Atoi: parsing \"abc\": invalid syntax")
+        }
+    }
+    match LookupGroup("no-such-group-here") {
+        Ok(found): expect(false)
+        Err(reason): {
+            expect(reason == "group: unknown group no-such-group-here")
+        }
+    }
+    match LookupGroupId("3999999999") {
+        Ok(found): expect(false)
+        Err(reason): expect(reason == "group: unknown groupid 3999999999")
+    }
+    var odd = User {
+        Uid = "0"
+        Gid = "x"
+        Username = "root"
+        Name = ""
+        HomeDir = ""
+    }
+    match GroupIds(odd) {
+        Ok(found): expect(false)
+        Err(reason): {
+            expect(reason == "user: list groups for root: invalid gid \"x\"")
+        }
+    }
+}
+
+test "the running user is found" {
+    const mine = format.U32(linux.User())
+    const found = LookupId(mine) else reason {
+        panic(reason)
+    }
+    expect(found.Uid == mine && text.ByteLen(found.Username) > 0)
+    const first = texts.Cut("a,b", ",")
+    expect(first.Before == "a")
+}

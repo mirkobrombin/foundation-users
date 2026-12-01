@@ -1,0 +1,15 @@
+package users
+
+import std.text
+
+fn homeOf(name String) String {
+    const found = Lookup(name) else {
+        return ""
+    }
+    text.Copy(found.HomeDir)
+}
+
+test "the README example finds a home" {
+    expect(homeOf("no-such-user-here") == "")
+    expect(homeOf("root") != "")
+}

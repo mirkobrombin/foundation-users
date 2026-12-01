@@ -1,0 +1,8 @@
+format foundation.lock/v1
+root users 0.1.0
+target linux
+foreign c users-native 0.1.0 path native abi c/v1 sha256:2e976672eac82bb7f21eb5414d73577e0d127ee91fdf60427972759bacf3c161
+package linux 0.1.30 sha256:5bcb5414ebc5a1a69049b1a799a877ed2a96996acc60d89b38203c398357b0ce registry foundation
+package texts 0.1.8 sha256:6999aabe097519d24cf86eb1a0a2dbbea285043c8decd09d258afaed91a6e938 registry foundation
+edge users linux
+edge users texts

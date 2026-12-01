@@ -1,0 +1,230 @@
+package users
+
+import linux
+import std.format
+import std.text
+import texts
+
+extern c fn passwdNative(
+    name String,
+    byID i32,
+    id u32,
+    &code i32
+) String as users_passwd
+
+extern c fn groupNative(
+    name String,
+    byID i32,
+    id u32,
+    &code i32
+) String as users_group
+
+extern c fn groupListNative(
+    name String,
+    group u32,
+    &code i32
+) String as users_group_list
+
+// A user account, as Go's os/user describes it.
+struct User {
+    // Holds the user id in decimal.
+    Uid String
+    // Holds the primary group id in decimal.
+    Gid String
+    // Holds the login name.
+    Username String
+    // Holds the full name: the gecos field up to its first comma.
+    Name String
+    // Holds the home directory.
+    HomeDir String
+}
+
+// A group, as Go's os/user describes it.
+struct Group {
+    // Holds the group id in decimal.
+    Gid String
+    // Holds the group name.
+    Name String
+}
+
+fn field(fields texts.List, index i32) String {
+    if index >= fields.Len() return ""
+    text.Copy(fields.At(index))
+}
+
+fn userOf(packed String) User {
+    const fields = texts.Split(packed, 0)
+    const gecos = texts.Cut(field(fields, 3), ",")
+    User {
+        Uid = field(fields, 0)
+        Gid = field(fields, 1)
+        Username = field(fields, 2)
+        Name = text.Copy(gecos.Before)
+        HomeDir = field(fields, 4)
+    }
+}
+
+fn groupOf(packed String) Group {
+    const fields = texts.Split(packed, 0)
+    Group { Gid = field(fields, 0) Name = field(fields, 1) }
+}
+
+fn failed(what String, code i32) String {
+    if code == 0 - 2 {
+        return "user: lookup " + what +
+            ": internal buffer exceeds 1048576 bytes"
+    }
+    "user: lookup " + what + ": " + linux.ErrorText(code)
+}
+
+fn syntax(value String) String {
+    "strconv.Atoi: parsing " + texts.Quoted(value) + ": invalid syntax"
+}
+
+fn range(value String) String {
+    "strconv.Atoi: parsing " + texts.Quoted(value) + ": value out of range"
+}
+
+// Reads decimal digits into a magnitude that stops growing past 2^63.
+fn magnitudeOf(value String, from u64) Result<u64, String> {
+    var magnitude u64 = 0
+    var index = from
+    const size = text.ByteLen(value)
+    if index >= size return .Err(syntax(value))
+    const cap u64 = 9223372036854775808
+    while index < size {
+        const code = texts.ByteAt(value, index)
+        if code < 48 || code > 57 return .Err(syntax(value))
+        if magnitude <= cap {
+            magnitude = magnitude * 10 + code - 48
+        }
+        index += 1
+    }
+    .Ok(magnitude)
+}
+
+// Parses a decimal integer as Go's strconv.Atoi does on a 64-bit system,
+// failing in its words.
+fn Atoi(value String) Result<i64, String> {
+    const first = texts.ByteAt(value, 0)
+    const signed = first == 43 || first == 45
+    var from u64 = 0
+    if signed {
+        from = 1
+    }
+    const magnitude = magnitudeOf(value, from) else reason {
+        return .Err(reason)
+    }
+    const limit u64 = 9223372036854775807
+    if first == 45 && magnitude == limit + 1 {
+        const lowest i64 = 0 - 9223372036854775807
+        return .Ok(lowest - 1)
+    }
+    if magnitude > limit return .Err(range(value))
+    const number = i64.From(magnitude) else {
+        return .Err(range(value))
+    }
+    if first == 45 return .Ok(0 - number)
+    .Ok(number)
+}
+
+// Keeps the low 32 bits of a number, as a C cast to uid_t or gid_t does.
+fn low32(value i64) u32 {
+    var bits u64 = 0
+    if value >= 0 {
+        const plain = u64.From(value) else {
+            return 0
+        }
+        bits = plain & 4294967295
+    } else {
+        const zero i64 = 0
+        const above = u64.From(zero - (value + 1)) else {
+            return 0
+        }
+        bits = 4294967295 - (above & 4294967295)
+    }
+    const kept = u32.From(bits) else {
+        return 0
+    }
+    kept
+}
+
+// Looks a user up by login name, failing in the words of Go's os/user.
+fn Lookup(username String) Result<User, String> {
+    var code i32 = 0
+    const packed = passwdNative(username, 0, 0, &code)
+    if code == 0 - 1 return .Err("user: unknown user " + username)
+    if code != 0 return .Err(failed("username " + username, code))
+    .Ok(userOf(packed))
+}
+
+// Looks a user up by user id given in decimal, failing in the words of
+// Go's os/user.
+fn LookupId(uid String) Result<User, String> {
+    const number = Atoi(uid) else reason {
+        return .Err(reason)
+    }
+    var code i32 = 0
+    const packed = passwdNative("", 1, low32(number), &code)
+    if code == 0 - 1 {
+        return .Err("user: unknown userid " + format.I64(number))
+    }
+    if code != 0 return .Err(failed("userid " + format.I64(number), code))
+    .Ok(userOf(packed))
+}
+
+// Looks a group up by name, failing in the words of Go's os/user.
+fn LookupGroup(name String) Result<Group, String> {
+    var code i32 = 0
+    const packed = groupNative(name, 0, 0, &code)
+    if code == 0 - 1 return .Err("group: unknown group " + name)
+    if code != 0 return .Err(failed("groupname " + name, code))
+    .Ok(groupOf(packed))
+}
+
+// Looks a group up by group id given in decimal, failing in the words of
+// Go's os/user.
+fn LookupGroupId(gid String) Result<Group, String> {
+    const number = Atoi(gid) else reason {
+        return .Err(reason)
+    }
+    var code i32 = 0
+    const packed = groupNative("", 1, low32(number), &code)
+    if code == 0 - 1 {
+        return .Err("group: unknown groupid " + format.I64(number))
+    }
+    if code != 0 return .Err(failed("groupid " + format.I64(number), code))
+    .Ok(groupOf(packed))
+}
+
+// Lists the ids of the groups a user is a member of, the primary group
+// included, as Go's User.GroupIds does.
+fn GroupIds(user User) Result<texts.List, String> {
+    const number = Atoi(user.Gid) else {
+        return .Err(
+            "user: list groups for " + user.Username + ": invalid gid " +
+            texts.Quoted(user.Gid)
+        )
+    }
+    var code i32 = 0
+    const packed = groupListNative(user.Username, low32(number), &code)
+    if code == 0 - 3 {
+        return .Err(
+            "user: " + texts.Quoted(user.Username) +
+            " is a member of more than 2048 groups"
+        )
+    }
+    if code != 0 {
+        return .Err("user: list groups for " + user.Username + " failed")
+    }
+    var out = texts.NewList()
+    const fields = texts.Split(packed, 0)
+    var index = 0
+    while index < fields.Len() {
+        if !fields.Is(index, "") {
+            out.Append(text.Copy(fields.At(index)))
+        }
+        index += 1
+    }
+    .Ok(out)
+}
